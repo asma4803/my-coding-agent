@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+.coding-agent/
+.pnpm-store/
+coverage/
+*.log

@@ -1,0 +1,23 @@
+{
+  "name": "coding-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A CLI coding agent built from scratch to learn the agent loop, tools, and runtime internals.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --import tsx src/cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke": "node --env-file-if-exists=.env --import tsx tests/smoke.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
