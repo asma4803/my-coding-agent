@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coding Agent — Implementation Flow</title>
+  <style>
+    :root {
+      --bg: #f4efe6;
+      --ink: #1d1a16;
+      --muted: #5f584e;
+      --line: #d7cfc2;
+      --panel: #fffaf3;
+      --accent: #0f5c4c;
+      --accent-soft: #d7ebe4;
+      --warn: #8a4b12;
+      --step: #ffffff;
+      --active: #0f5c4c;
+      --done: #c9ddd6;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    header, main { width: min(1180px, calc(100% - 32px)); margin: 0 auto; }
+    header { padding: 28px 0 12px; }
+    h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.03em; }
+    .lede { margin: 0; color: var(--muted); max-width: 70ch; line-height: 1.5; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 20px 0;
+    }
+
+    button, .chip {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+
+    button.primary, .chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 16px;
+      padding-bottom: 40px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 16px;
+    }
+
+    .phase-list { display: grid; gap: 8px; }
+    .phase-list button {
+      width: 100%;
+      text-align: left;
+      border-radius: 12px;
+    }
+
+    .flow {
+      display: grid;
+      gap: 10px;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 12px;
+      align-items: start;
+      background: var(--step);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px;
+      cursor: pointer;
+    }
+
+    .step.active { border-color: var(--active); box-shadow: inset 0 0 0 1px var(--active); }
+    .step.done { background: var(--done); }
+    .num {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .step h2 { margin: 0 0 4px; font-size: 18px; }
+    .step p, .detail p, .detail li { margin: 0; color: var(--muted); line-height: 1.45; }
+    .detail h2 { margin: 0 0 8px; }
+    .detail ul { margin: 8px 0 0; padding-left: 18px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-radius: 999px;
+      padding: 4px 8px;
+    }
+
+    .controls { display: flex; gap: 8px; margin-top: 16px; }
+    .progress {
+      height: 8px;
+      background: #eadfce;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 12px;
+    }
+    .progress > span {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: var(--accent);
+    }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Implementation flow</h1>
+    <p class="lede">
+      Interactive walkthrough of the coding-agent build. Choose a phase, step through the work,
+      and inspect the modules, decisions, and requirements for the current step.
+    </p>
+    <div class="toolbar" id="modeBar">
+      <button class="chip active" data-mode="implementation">Implementation sequence</button>
+      <button class="chip" data-mode="runtime">Runtime execution</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <strong id="railTitle">Phases</strong>
+      <div class="phase-list" id="phaseList" style="margin-top: 12px;"></div>
+    </aside>
+
+    <section class="panel">
+      <div class="meta" id="phaseMeta"></div>
+      <div class="flow" id="flow"></div>
+      <div class="progress"><span id="bar"></span></div>
+      <div class="controls">
+        <button id="prevBtn">Previous</button>
+        <button class="primary" id="playBtn">Play</button>
+        <button id="nextBtn">Next</button>
+      </div>
+      <div class="detail" id="detail" style="margin-top: 18px;"></div>
+    </section>
+  </main>
+
+  <script>
+    const data = {
+      implementation: [
+        {
+          id: "p1",
+          title: "Phase 1 — Agent loop",
+          goal: "A REPL that holds a multi-turn conversation with the in-house model.",
+          steps: [
+            { title: "Scaffold the TypeScript CLI", detail: "Create package.json, tsconfig.json, Vitest, .gitignore, and the Phase 1 folders.", modules: ["package.json", "tsconfig.json"], reqs: ["NFR-18"] },
+            { title: "Load and validate .env", detail: "Parse provider settings into AppConfig. Fail before the REPL if a required key is missing. Never print the API key.", modules: ["src/config.ts"], reqs: ["FR-CFG-01", "FR-CFG-08"] },
+            { title: "Define the provider contract", detail: "Add CompletionRequest, CompletionResponse, and ModelProvider. The loop will import only this contract.", modules: ["src/providers/types.ts"], reqs: ["FR-PROV-01", "FR-LOOP-09"] },
+            { title: "Implement the in-house adapter", detail: "POST {LLM_BASE_URL}/chat/completions with fetch. Map finish_reason, text, tool calls, and optional usage.", modules: ["src/providers/inhouse.ts"], reqs: ["FR-PROV-05", "FR-PROV-09"] },
+            { title: "Add the fake provider", detail: "Return scripted responses so loop tests can run without the live model.", modules: ["src/providers/fake.ts"], reqs: ["FR-PROV-11", "NFR-08"] },
+            { title: "Build history and the turn loop", detail: "Append the user message, call complete(), append the assistant result, and stop on end, length, or error.", modules: ["src/history.ts", "src/loop.ts"], reqs: ["FR-LOOP-01", "FR-LOOP-05"] },
+            { title: "Wire the REPL", detail: "Start the prompt, send each line to runTurn, print the reply, and exit on /exit or /quit.", modules: ["src/cli.ts"], reqs: ["FR-CLI-01", "FR-CLI-04"] },
+            { title: "Test and smoke-check", detail: "Run fake-provider tests. If .env is present, confirm auth scheme, usage, finish reasons, and reachability.", modules: ["tests/", "README.md"], reqs: ["FR-EVAL-01", "FR-EVAL-02"] }
+          ]
+        },
+        {
+          id: "p2",
+          title: "Phase 2 — Read-only tools",
+          goal: "The model can request read_file, list_dir, and search, then continue.",
+          steps: [
+            { title: "Add tool types and registry", detail: "Each tool has a name, description, and JSON schema. Unknown names return a structured error.", modules: ["src/tools/registry.ts"], reqs: ["FR-TOOL-01", "FR-TOOL-06"] },
+            { title: "Keep paths inside the project root", detail: "Resolve real paths and reject escapes before any read.", modules: ["src/tools/path-guard.ts"], reqs: ["FR-TOOL-09"] },
+            { title: "Implement read, list, and search", detail: "Return file text, directory entries, or search hits. Cap large reads and ignore .git and node_modules.", modules: ["src/tools/read-file.ts", "src/tools/search.ts"], reqs: ["FR-TOOL-02", "FR-TOOL-05"] },
+            { title: "Extend the adapter for tools", detail: "Send tool definitions and map hosted tool_calls back to the internal shape.", modules: ["src/providers/inhouse.ts"], reqs: ["FR-PROV-12", "FR-PROV-13"] },
+            { title: "Extend the loop", detail: "On tool_calls, execute tools, append results, and call the model again until end or a limit.", modules: ["src/loop.ts"], reqs: ["FR-LOOP-10", "FR-LOOP-12"] }
+          ]
+        },
+        {
+          id: "p3",
+          title: "Phase 3 — Guardrails and writes",
+          goal: "Writes and commands run only after policy checks and user approval.",
+          steps: [
+            { title: "Validate every tool call", detail: "Schema checks run before execution. Failures become tool results.", modules: ["src/guardrails/validate.ts"], reqs: ["FR-GRD-01"] },
+            { title: "Harden path and command policy", detail: "Reject symlink escapes. Lock command cwd to the project. Add timeout, output cap, and blocked patterns.", modules: ["src/guardrails/command-policy.ts"], reqs: ["FR-GRD-02", "FR-GRD-05"] },
+            { title: "Ask for approval", detail: "Writes, deletes, and shell commands prompt Approve? [y/N]. Denial skips execution.", modules: ["src/guardrails/approve.ts"], reqs: ["FR-GRD-06", "FR-CLI-07"] },
+            { title: "Add mutating tools", detail: "Register write_file, edit_file, and run_command behind the guardrails.", modules: ["src/tools/write-file.ts", "src/tools/run-command.ts"], reqs: ["FR-TOOL-10", "FR-TOOL-11"] }
+          ]
+        },
+        {
+          id: "p4",
+          title: "Phase 4 — Memory and cache",
+          goal: "Sessions can be saved. Repeated work can be cached and invalidated.",
+          steps: [
+            { title: "Persist sessions", detail: "Save and resume history as JSON under .coding-agent/sessions.", modules: ["src/memory/session-store.ts"], reqs: ["FR-MEM-02", "FR-CLI-08"] },
+            { title: "Add separate caches", detail: "Cache identical model requests and pure read-only tool results in a different store from sessions.", modules: ["src/memory/cache.ts"], reqs: ["FR-MEM-03", "FR-MEM-05"] },
+            { title: "Invalidate stale reads", detail: "A changed file misses the tool cache. Record usage when the provider returns it.", modules: ["src/memory/cache.ts"], reqs: ["FR-MEM-06", "FR-MEM-07"] }
+          ]
+        },
+        {
+          id: "p5",
+          title: "Phase 5 — Context budget",
+          goal: "Each model call stays inside a token budget.",
+          steps: [
+            { title: "Count tokens", detail: "Count or estimate tokens for the assembled request.", modules: ["src/context/tokens.ts"], reqs: ["FR-CTX-01"] },
+            { title: "Assemble context", detail: "Keep recent turns and tool results, summarize older turns, and add selected file excerpts.", modules: ["src/context/assemble.ts"], reqs: ["FR-CTX-03", "FR-CTX-05"] },
+            { title: "Enforce the budget", detail: "Send the assembler output, not unbounded history. Start from the hosted model context length.", modules: ["src/loop.ts"], reqs: ["FR-LOOP-13", "FR-CTX-07"] }
+          ]
+        },
+        {
+          id: "p6",
+          title: "Phase 6 — More providers",
+          goal: "A second adapter can be selected without changing the loop.",
+          steps: [
+            { title: "Keep the Phase 1 interface", detail: "The loop still calls ModelProvider.complete only.", modules: ["src/providers/types.ts"], reqs: ["FR-PROV-15"] },
+            { title: "Add another adapter when access exists", detail: "Map that provider's auth, messages, tools, and stop reasons. Select it with LLM_PROVIDER.", modules: ["src/providers/factory.ts"], reqs: ["FR-CFG-09"] },
+            { title: "Keep in-house as default", detail: "If no second provider is available, the in-house adapter remains the working default.", modules: ["src/providers/inhouse.ts"], reqs: ["FR-PROV-16"] }
+          ]
+        },
+        {
+          id: "p7",
+          title: "Phase 7 — Evals and traces",
+          goal: "Fixed tasks produce scores and a reconstructable trace.",
+          steps: [
+            { title: "Write the eval dataset", detail: "Add representative coding tasks with expected tool use and success checks.", modules: ["src/evals/"], reqs: ["FR-EVAL-05"] },
+            { title: "Run and score tasks", detail: "Record pass or fail, tool-call accuracy, iterations, and tokens.", modules: ["src/evals/run.ts"], reqs: ["FR-EVAL-06"] },
+            { title: "Write traces and catch regressions", detail: "Each run writes a trace. A known regression fails the eval command.", modules: [".coding-agent/traces"], reqs: ["FR-EVAL-07", "FR-EVAL-09"] }
+          ]
+        }
+      ],
+      runtime: [
+        {
+          id: "startup",
+          title: "Startup",
+          goal: "Load config, create the provider, and open the REPL.",
+          steps: [
+            { title: "Read .env", detail: "config.ts builds AppConfig or throws ConfigError.", modules: ["src/config.ts"], reqs: ["FR-CFG-05"] },
+            { title: "Create the adapter", detail: "The factory returns InHouseAdapter for LLM_PROVIDER=inhouse.", modules: ["src/providers/factory.ts"], reqs: ["FR-CFG-09"] },
+            { title: "Seed history", detail: "Insert the system prompt, then show the REPL prompt.", modules: ["src/history.ts", "src/cli.ts"], reqs: ["FR-CLI-01"] }
+          ]
+        },
+        {
+          id: "turn",
+          title: "Phase 1 turn",
+          goal: "One user message becomes one model call and one printed reply.",
+          steps: [
+            { title: "Accept the user line", detail: "Blank lines are ignored. /exit ends the session.", modules: ["src/cli.ts"], reqs: ["FR-CLI-02"] },
+            { title: "Append and send history", detail: "The loop stores the user message and sends the snapshot through ModelProvider.complete.", modules: ["src/loop.ts"], reqs: ["FR-LOOP-02"] },
+            { title: "Map the hosted response", detail: "The adapter returns text, stopReason, and optional usage.", modules: ["src/providers/inhouse.ts"], reqs: ["FR-PROV-03"] },
+            { title: "Print or report failure", detail: "end prints the reply. length prints a truncation notice. Provider errors keep the session open.", modules: ["src/cli.ts"], reqs: ["FR-LOOP-06", "FR-CLI-05"] }
+          ]
+        },
+        {
+          id: "tools",
+          title: "Phase 2 tool cycle",
+          goal: "The model can ask for a local read, then answer from the result.",
+          steps: [
+            { title: "Model requests tools", detail: "complete() returns stopReason tool_calls and one or more ToolCall objects.", modules: ["src/providers/types.ts"], reqs: ["FR-LOOP-10"] },
+            { title: "Validate and execute", detail: "The registry checks the name and schema, then runs the read-only tool.", modules: ["src/tools/registry.ts"], reqs: ["FR-TOOL-07"] },
+            { title: "Return the result", detail: "A tool message with toolCallId is appended, and the model is called again.", modules: ["src/loop.ts"], reqs: ["FR-LOOP-11"] },
+            { title: "Stop on limits", detail: "The turn ends at AGENT_MAX_ITERATIONS or after three identical tool calls.", modules: ["src/loop.ts"], reqs: ["FR-LOOP-08", "FR-LOOP-12"] }
+          ]
+        },
+        {
+          id: "approve",
+          title: "Phase 3 approval",
+          goal: "A write or command waits for policy checks and the user.",
+          steps: [
+            { title: "Validate and sandbox", detail: "Schema, real-path, and command policy run first.", modules: ["src/guardrails/"], reqs: ["FR-GRD-02"] },
+            { title: "Ask the user", detail: "The CLI prints the pending action and waits for y or n.", modules: ["src/cli.ts"], reqs: ["FR-CLI-07"] },
+            { title: "Execute or deny", detail: "Approval runs the tool. Denial returns a denial result to the model.", modules: ["src/tools/run-command.ts"], reqs: ["FR-GRD-07"] }
+          ]
+        }
+      ]
+    };
+
+    let mode = "implementation";
+    let phaseIndex = 0;
+    let stepIndex = 0;
+    let timer = null;
+
+    const phaseList = document.getElementById("phaseList");
+    const flow = document.getElementById("flow");
+    const detail = document.getElementById("detail");
+    const phaseMeta = document.getElementById("phaseMeta");
+    const bar = document.getElementById("bar");
+    const playBtn = document.getElementById("playBtn");
+    const railTitle = document.getElementById("railTitle");
+
+    function phases() { return data[mode]; }
+    function phase() { return phases()[phaseIndex]; }
+
+    function stopPlay() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      playBtn.textContent = "Play";
+    }
+
+    function renderRail() {
+      railTitle.textContent = mode === "implementation" ? "Phases" : "Runtime flows";
+      phaseList.innerHTML = "";
+      phases().forEach((item, index) => {
+        const button = document.createElement("button");
+        button.textContent = item.title;
+        if (index === phaseIndex) button.classList.add("primary");
+        button.addEventListener("click", () => {
+          stopPlay();
+          phaseIndex = index;
+          stepIndex = 0;
+          render();
+        });
+        phaseList.appendChild(button);
+      });
+    }
+
+    function render() {
+      const current = phase();
+      phaseMeta.innerHTML = `<span class="tag">${current.id}</span><span>${current.goal}</span>`;
+      flow.innerHTML = "";
+      current.steps.forEach((step, index) => {
+        const el = document.createElement("article");
+        el.className = "step" + (index === stepIndex ? " active" : "") + (index < stepIndex ? " done" : "");
+        el.innerHTML = `<div class="num">${index + 1}</div><div><h2>${step.title}</h2><p>${step.detail}</p></div>`;
+        el.addEventListener("click", () => {
+          stopPlay();
+          stepIndex = index;
+          render();
+        });
+        flow.appendChild(el);
+      });
+
+      const step = current.steps[stepIndex];
+      detail.innerHTML = `
+        <h2>${step.title}</h2>
+        <p>${step.detail}</p>
+        <div class="meta">${step.modules.map((item) => `<span class="tag">${item}</span>`).join("")}</div>
+        <ul>${step.reqs.map((item) => `<li>${item}</li>`).join("")}</ul>
+      `;
+      bar.style.width = `${((stepIndex + 1) / current.steps.length) * 100}%`;
+      renderRail();
+    }
+
+    document.getElementById("modeBar").addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-mode]");
+      if (!button) return;
+      stopPlay();
+      mode = button.dataset.mode;
+      phaseIndex = 0;
+      stepIndex = 0;
+      document.querySelectorAll("#modeBar .chip").forEach((chip) => chip.classList.toggle("active", chip === button));
+      render();
+    });
+
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      stopPlay();
+      if (stepIndex > 0) stepIndex -= 1;
+      else if (phaseIndex > 0) {
+        phaseIndex -= 1;
+        stepIndex = phase().steps.length - 1;
+      }
+      render();
+    });
+
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      stopPlay();
+      advance();
+    });
+
+    function advance() {
+      const current = phase();
+      if (stepIndex < current.steps.length - 1) stepIndex += 1;
+      else if (phaseIndex < phases().length - 1) {
+        phaseIndex += 1;
+        stepIndex = 0;
+      }
+      render();
+    }
+
+    playBtn.addEventListener("click", () => {
+      if (timer) {
+        stopPlay();
+        return;
+      }
+      playBtn.textContent = "Pause";
+      timer = setInterval(() => {
+        const atEnd = phaseIndex === phases().length - 1 && stepIndex === phase().steps.length - 1;
+        if (atEnd) {
+          stopPlay();
+          return;
+        }
+        advance();
+      }, 1400);
+    });
+
+    render();
+  </script>
+</body>
+</html>

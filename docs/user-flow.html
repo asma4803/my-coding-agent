@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coding Agent — User Flow</title>
+  <style>
+    :root {
+      --bg: #f4efe6;
+      --ink: #1d1a16;
+      --muted: #5f584e;
+      --line: #d7cfc2;
+      --panel: #fffaf3;
+      --accent: #0f5c4c;
+      --accent-soft: #d7ebe4;
+      --term: #1b1916;
+      --term-ink: #f3eadc;
+      --user: #9fd4c4;
+      --agent: #f3eadc;
+      --call: #fff;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    header, main { width: min(1220px, calc(100% - 32px)); margin: 0 auto; }
+    header { padding: 28px 0 8px; }
+    h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.03em; }
+    .lede { margin: 0; color: var(--muted); max-width: 74ch; line-height: 1.5; }
+
+    .toolbar, .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .toolbar { margin: 20px 0; }
+
+    button {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+
+    button.active, button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 16px;
+      padding-bottom: 36px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 16px;
+    }
+
+    h2 { margin: 0 0 10px; font-size: 20px; }
+    .hint { margin: 0 0 12px; color: var(--muted); }
+
+    .terminal {
+      background: var(--term);
+      color: var(--term-ink);
+      border-radius: 14px;
+      min-height: 280px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+
+    .terminal .user { color: var(--user); }
+    .terminal .agent { color: var(--agent); }
+    .terminal .sys { color: #cbbba4; }
+
+    .steps { display: grid; gap: 8px; margin-top: 12px; }
+    .step {
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+    .step.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .step strong { display: block; margin-bottom: 4px; }
+    .step span { color: var(--muted); }
+
+    pre {
+      margin: 0;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .progress {
+      height: 8px;
+      background: #eadfce;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 14px 0;
+    }
+    .progress > span { display: block; height: 100%; width: 0; background: var(--accent); }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Agent user flow</h1>
+    <p class="lede">
+      This walkthrough shows what you type, which calls the agent makes, and what appears in the terminal.
+      Choose a scenario, then step through the turn.
+    </p>
+    <div class="toolbar" id="scenarioBar">
+      <button class="active" data-id="chat">Phase 1 conversation</button>
+      <button data-id="read">Phase 2 read a file</button>
+      <button data-id="edit">Phase 3 approve an edit</button>
+      <button data-id="error">Model call fails</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <h2>What the user sees</h2>
+      <p class="hint" id="scenarioGoal"></p>
+      <div class="terminal" id="terminal"></div>
+      <div class="progress"><span id="bar"></span></div>
+      <div class="controls">
+        <button id="prevBtn">Previous</button>
+        <button class="primary" id="playBtn">Play</button>
+        <button id="nextBtn">Next</button>
+      </div>
+      <div class="steps" id="steps"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Call made at this step</h2>
+      <p class="hint" id="callSummary"></p>
+      <pre id="callBody"></pre>
+    </section>
+  </main>
+
+  <script>
+    const scenarios = {
+      chat: {
+        goal: "A plain question. The agent makes one model call and prints the reply.",
+        steps: [
+          {
+            title: "User starts the CLI",
+            userView: [
+              { kind: "sys", text: "coding-agent" },
+              { kind: "sys", text: "Type a message. /exit to quit." },
+              { kind: "user", text: "> " }
+            ],
+            callTitle: "No model call yet",
+            callBody: "Startup loads .env, creates the in-house adapter, and waits for input."
+          },
+          {
+            title: "User asks a question",
+            userView: [
+              { kind: "sys", text: "coding-agent" },
+              { kind: "user", text: "> What is an agent loop?" }
+            ],
+            callTitle: "Loop sends history to the provider",
+            callBody: "provider.complete({\n  messages: [\n    { role: \"system\", content: \"You are a coding assistant.\" },\n    { role: \"user\", content: \"What is an agent loop?\" }\n  ]\n})"
+          },
+          {
+            title: "Adapter calls the hosted model",
+            userView: [
+              { kind: "sys", text: "coding-agent" },
+              { kind: "user", text: "> What is an agent loop?" },
+              { kind: "sys", text: "Waiting for the model..." }
+            ],
+            callTitle: "POST {LLM_BASE_URL}/chat/completions",
+            callBody: "{\n  \"model\": \"<LLM_MODEL>\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"You are a coding assistant.\" },\n    { \"role\": \"user\", \"content\": \"What is an agent loop?\" }\n  ],\n  \"temperature\": 0.2,\n  \"max_tokens\": 4096\n}"
+          },
+          {
+            title: "User sees the answer",
+            userView: [
+              { kind: "sys", text: "coding-agent" },
+              { kind: "user", text: "> What is an agent loop?" },
+              { kind: "agent", text: "An agent loop sends messages to a model, reads the result, and either prints a final answer or continues." },
+              { kind: "user", text: "> " }
+            ],
+            callTitle: "Adapter returns a normalized result",
+            callBody: "{\n  \"text\": \"An agent loop sends messages to a model...\",\n  \"toolCalls\": [],\n  \"stopReason\": \"end\"\n}\n\nThe CLI prints text and waits for the next message."
+          }
+        ]
+      },
+      read: {
+        goal: "The user asks about a file. The model requests read_file, the agent runs it, then the model answers.",
+        steps: [
+          {
+            title: "User asks about a file",
+            userView: [
+              { kind: "user", text: "> What does src/loop.ts do?" }
+            ],
+            callTitle: "First model call includes tool definitions",
+            callBody: "provider.complete({\n  messages: [{ role: \"user\", content: \"What does src/loop.ts do?\" }],\n  tools: [{ name: \"read_file\", parameters: { path: \"string\" } }]\n})"
+          },
+          {
+            title: "Model requests a tool",
+            userView: [
+              { kind: "user", text: "> What does src/loop.ts do?" },
+              { kind: "sys", text: "tool  read_file  src/loop.ts" }
+            ],
+            callTitle: "Hosted model returns a tool call",
+            callBody: "{\n  \"stopReason\": \"tool_calls\",\n  \"toolCalls\": [\n    { \"id\": \"call_1\", \"name\": \"read_file\", \"arguments\": { \"path\": \"src/loop.ts\" } }\n  ]\n}"
+          },
+          {
+            title: "Agent runs the local tool",
+            userView: [
+              { kind: "user", text: "> What does src/loop.ts do?" },
+              { kind: "sys", text: "tool  read_file  src/loop.ts" },
+              { kind: "sys", text: "Reading src/loop.ts..." }
+            ],
+            callTitle: "Local tool call, not a model call",
+            callBody: "read_file({ path: \"src/loop.ts\" })\n\nResult:\n{\n  \"ok\": true,\n  \"output\": \"export async function runTurn(...) { ... }\"\n}"
+          },
+          {
+            title: "Agent sends the tool result back",
+            userView: [
+              { kind: "user", text: "> What does src/loop.ts do?" },
+              { kind: "sys", text: "tool  read_file  src/loop.ts" },
+              { kind: "sys", text: "Waiting for the model..." }
+            ],
+            callTitle: "Second model call includes the tool result",
+            callBody: "provider.complete({\n  messages: [\n    { role: \"user\", content: \"What does src/loop.ts do?\" },\n    { role: \"assistant\", toolCalls: [{ id: \"call_1\", name: \"read_file\" }] },\n    { role: \"tool\", toolCallId: \"call_1\", content: \"export async function runTurn...\" }\n  ],\n  tools: [{ name: \"read_file\" }]\n})"
+          },
+          {
+            title: "User sees the final answer",
+            userView: [
+              { kind: "user", text: "> What does src/loop.ts do?" },
+              { kind: "sys", text: "tool  read_file  src/loop.ts" },
+              { kind: "agent", text: "src/loop.ts owns one user turn: it stores the message, calls the provider, and returns the assistant text." },
+              { kind: "user", text: "> " }
+            ],
+            callTitle: "Second model result is a final answer",
+            callBody: "{\n  \"text\": \"src/loop.ts owns one user turn...\",\n  \"toolCalls\": [],\n  \"stopReason\": \"end\"\n}\n\nThe CLI prints only the final answer. Tool traffic stays as a short activity line."
+          }
+        ]
+      },
+      edit: {
+        goal: "The model asks to edit a file. The user must approve before anything is written.",
+        steps: [
+          {
+            title: "User asks for a change",
+            userView: [
+              { kind: "user", text: "> Rename the prompt in src/cli.ts to ask>" }
+            ],
+            callTitle: "Model call with write tools available",
+            callBody: "provider.complete({\n  messages: [{ role: \"user\", content: \"Rename the prompt in src/cli.ts to ask>\" }],\n  tools: [{ name: \"edit_file\" }]\n})"
+          },
+          {
+            title: "Model requests edit_file",
+            userView: [
+              { kind: "user", text: "> Rename the prompt in src/cli.ts to ask>" },
+              { kind: "sys", text: "tool  edit_file  src/cli.ts" }
+            ],
+            callTitle: "Tool call returned by the model",
+            callBody: "{\n  \"stopReason\": \"tool_calls\",\n  \"toolCalls\": [{\n    \"id\": \"call_9\",\n    \"name\": \"edit_file\",\n    \"arguments\": {\n      \"path\": \"src/cli.ts\",\n      \"oldText\": \"> \",\n      \"newText\": \"ask> \"\n    }\n  }]\n}"
+          },
+          {
+            title: "User is asked to approve",
+            userView: [
+              { kind: "user", text: "> Rename the prompt in src/cli.ts to ask>" },
+              { kind: "sys", text: "tool  edit_file  src/cli.ts" },
+              { kind: "sys", text: "Edit src/cli.ts?" },
+              { kind: "user", text: "Approve? [y/N] y" }
+            ],
+            callTitle: "No write happens until approval",
+            callBody: "Guardrails check schema and path.\nCLI asks: Approve? [y/N]\nUser answers: y\nThen edit_file runs."
+          },
+          {
+            title: "Agent writes and asks the model again",
+            userView: [
+              { kind: "user", text: "> Rename the prompt in src/cli.ts to ask>" },
+              { kind: "sys", text: "Approved. Updated src/cli.ts." },
+              { kind: "sys", text: "Waiting for the model..." }
+            ],
+            callTitle: "Tool result goes back to the model",
+            callBody: "edit_file(...) -> { ok: true, output: \"Updated src/cli.ts\" }\n\nprovider.complete({\n  messages: [..., { role: \"tool\", toolCallId: \"call_9\", content: \"Updated src/cli.ts\" }]\n})"
+          },
+          {
+            title: "User sees confirmation",
+            userView: [
+              { kind: "user", text: "> Rename the prompt in src/cli.ts to ask>" },
+              { kind: "sys", text: "Approved. Updated src/cli.ts." },
+              { kind: "agent", text: "The prompt in src/cli.ts is now ask>." },
+              { kind: "user", text: "> " }
+            ],
+            callTitle: "Final model answer",
+            callBody: "{\n  \"text\": \"The prompt in src/cli.ts is now ask>.\",\n  \"stopReason\": \"end\"\n}"
+          }
+        ]
+      },
+      error: {
+        goal: "If the model call fails, the user sees an error and the session stays open.",
+        steps: [
+          {
+            title: "User sends a message",
+            userView: [
+              { kind: "user", text: "> Summarize this repository" }
+            ],
+            callTitle: "Loop starts a model call",
+            callBody: "provider.complete({ messages: [{ role: \"user\", content: \"Summarize this repository\" }] })"
+          },
+          {
+            title: "Hosted call times out",
+            userView: [
+              { kind: "user", text: "> Summarize this repository" },
+              { kind: "sys", text: "Waiting for the model..." }
+            ],
+            callTitle: "Adapter hits LLM_TIMEOUT_MS",
+            callBody: "POST {LLM_BASE_URL}/chat/completions\nTimeout after 60000 ms\nProviderError: model request timed out"
+          },
+          {
+            title: "User sees the error",
+            userView: [
+              { kind: "user", text: "> Summarize this repository" },
+              { kind: "sys", text: "The model request timed out. You can try again." },
+              { kind: "user", text: "> " }
+            ],
+            callTitle: "No fake assistant reply is invented",
+            callBody: "History keeps the user message.\nNo assistant message is appended.\nThe REPL stays open for the next question."
+          }
+        ]
+      }
+    };
+
+    let scenarioId = "chat";
+    let stepIndex = 0;
+    let timer = null;
+
+    const terminal = document.getElementById("terminal");
+    const stepsEl = document.getElementById("steps");
+    const callSummary = document.getElementById("callSummary");
+    const callBody = document.getElementById("callBody");
+    const scenarioGoal = document.getElementById("scenarioGoal");
+    const bar = document.getElementById("bar");
+    const playBtn = document.getElementById("playBtn");
+
+    function scenario() { return scenarios[scenarioId]; }
+
+    function stopPlay() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      playBtn.textContent = "Play";
+    }
+
+    function renderTerminal(lines) {
+      terminal.innerHTML = lines.map((line) => `<div class="${line.kind}">${escapeHtml(line.text)}</div>`).join("");
+    }
+
+    function escapeHtml(value) {
+      return value.replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;"
+      }[ch]));
+    }
+
+    function render() {
+      const current = scenario();
+      const step = current.steps[stepIndex];
+      scenarioGoal.textContent = current.goal;
+      renderTerminal(step.userView);
+      callSummary.textContent = step.callTitle;
+      callBody.textContent = step.callBody;
+      bar.style.width = `${((stepIndex + 1) / current.steps.length) * 100}%`;
+
+      stepsEl.innerHTML = "";
+      current.steps.forEach((item, index) => {
+        const el = document.createElement("div");
+        el.className = "step" + (index === stepIndex ? " active" : "");
+        el.innerHTML = `<strong>${index + 1}. ${item.title}</strong><span>${item.callTitle}</span>`;
+        el.addEventListener("click", () => {
+          stopPlay();
+          stepIndex = index;
+          render();
+        });
+        stepsEl.appendChild(el);
+      });
+    }
+
+    document.getElementById("scenarioBar").addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-id]");
+      if (!button) return;
+      stopPlay();
+      scenarioId = button.dataset.id;
+      stepIndex = 0;
+      document.querySelectorAll("#scenarioBar button").forEach((item) => {
+        item.classList.toggle("active", item === button);
+      });
+      render();
+    });
+
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      stopPlay();
+      if (stepIndex > 0) stepIndex -= 1;
+      render();
+    });
+
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      stopPlay();
+      advance();
+    });
+
+    function advance() {
+      if (stepIndex < scenario().steps.length - 1) stepIndex += 1;
+      render();
+    }
+
+    playBtn.addEventListener("click", () => {
+      if (timer) {
+        stopPlay();
+        return;
+      }
+      playBtn.textContent = "Pause";
+      timer = setInterval(() => {
+        if (stepIndex >= scenario().steps.length - 1) {
+          stopPlay();
+          return;
+        }
+        advance();
+      }, 1500);
+    });
+
+    render();
+  </script>
+</body>
+</html>
