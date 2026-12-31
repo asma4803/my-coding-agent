@@ -131,7 +131,7 @@ export class InHouseAdapter implements ModelProvider {
       throw new ProviderError("The model response did not include a completion choice.");
     }
 
-    const text = readText(choice.message.content);
+    const text = stripHostedMarkup(readText(choice.message.content));
     const toolCalls = mapToolCalls(choice.message.tool_calls);
     const stopReason = mapStopReason(choice.finish_reason, text, toolCalls);
     const usage = mapUsage(payload.usage);
@@ -247,6 +247,14 @@ function mapUsage(usage: HostedUsage | undefined): Usage | undefined {
   }
 
   return Object.keys(mapped).length > 0 ? mapped : undefined;
+}
+
+function stripHostedMarkup(text: string): string {
+  const stripped = text
+    .replace(/<\|channel>thought[\s\S]*?<channel\|>/g, "")
+    .replace(/<\/?channel\|?>/g, "")
+    .trim();
+  return stripped.length > 0 ? stripped : text;
 }
 
 function readText(content: unknown): string {

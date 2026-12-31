@@ -1,5 +1,6 @@
 import readline from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import { parseArgs } from "./args.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { ConfigError } from "./errors.js";
 import { History } from "./history.js";
@@ -7,6 +8,7 @@ import { runTurn } from "./loop.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { createProvider } from "./providers/factory.js";
 import type { ModelProvider } from "./providers/types.js";
+import { createDefaultRegistry, type ToolRegistry } from "./tools/registry.js";
 
 export interface CliIo {
   input: Readable;
@@ -18,6 +20,7 @@ export async function startCli(
   config: AppConfig,
   provider: ModelProvider,
   io: CliIo = { input: process.stdin, output: process.stdout, error: process.stderr },
+  registry: ToolRegistry = createDefaultRegistry(config.projectRoot),
 ): Promise<void> {
   const history = new History();
   history.append({ role: "system", content: SYSTEM_PROMPT });
@@ -30,14 +33,24 @@ export async function startCli(
     output: io.output,
     terminal: Boolean(io.input === process.stdin && process.stdin.isTTY),
   });
+  let closed = false;
   rl.setPrompt("> ");
   rl.prompt();
+  rl.on("close", () => {
+    closed = true;
+  });
+
+  const prompt = () => {
+    if (!closed) {
+      rl.prompt();
+    }
+  };
 
   try {
     for await (const line of rl) {
       const message = line.trim();
       if (!message) {
-        rl.prompt();
+        prompt();
         continue;
       }
       if (message === "/exit" || message === "/quit") {
@@ -52,11 +65,15 @@ export async function startCli(
         maxIterations: config.maxIterations,
         temperature: config.temperature,
         maxTokens: config.maxTokens,
+        registry,
+        onToolActivity: (activity) => {
+          io.output.write(`tool  ${activity.name}  ${activity.detail}\n`);
+        },
       });
 
       if (result.error) {
         io.error.write(`${result.error}\n`);
-        rl.prompt();
+        prompt();
         continue;
       }
 
@@ -64,7 +81,7 @@ export async function startCli(
       if (result.truncated) {
         io.output.write("The reply was truncated because the model hit the output limit.\n");
       }
-      rl.prompt();
+      prompt();
     }
   } finally {
     rl.close();
@@ -74,9 +91,11 @@ export async function startCli(
 export async function main(
   env: NodeJS.ProcessEnv = process.env,
   io: CliIo = { input: process.stdin, output: process.stdout, error: process.stderr },
+  argv: string[] = process.argv.slice(2),
 ): Promise<number> {
   try {
-    const config = loadConfig(env);
+    const args = parseArgs(argv);
+    const config = loadConfig(env, args.cwd ? { projectRoot: args.cwd } : {});
     const provider = createProvider(config);
     await startCli(config, provider, io);
     return 0;

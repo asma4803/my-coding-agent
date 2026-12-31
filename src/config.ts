@@ -1,5 +1,5 @@
-import path from "node:path";
 import { ConfigError } from "./errors.js";
+import { PathGuardError, resolveProjectRoot } from "./tools/path-guard.js";
 
 export type AuthScheme = "bearer" | "basic" | "none";
 export type ProviderName = "inhouse";
@@ -22,7 +22,10 @@ const DEFAULT_TEMPERATURE = 0.2;
 const DEFAULT_MAX_TOKENS = 4096;
 const DEFAULT_MAX_ITERATIONS = 8;
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+export function loadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { projectRoot?: string } = {},
+): AppConfig {
   const provider = required(env, "LLM_PROVIDER");
   if (provider !== "inhouse") {
     throw new ConfigError("LLM_PROVIDER", "LLM_PROVIDER must be inhouse");
@@ -46,7 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     temperature: optionalNonNegativeNumber(env, "LLM_TEMPERATURE", DEFAULT_TEMPERATURE),
     maxTokens: optionalPositiveNumber(env, "LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS),
     maxIterations: optionalPositiveNumber(env, "AGENT_MAX_ITERATIONS", DEFAULT_MAX_ITERATIONS),
-    projectRoot: path.resolve(process.cwd()),
+    projectRoot: resolveConfiguredRoot(options.projectRoot ?? process.cwd()),
   };
 
   if (apiKey) {
@@ -54,6 +57,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   return config;
+}
+
+function resolveConfiguredRoot(root: string): string {
+  try {
+    return resolveProjectRoot(root);
+  } catch (error) {
+    const message = error instanceof PathGuardError ? error.message : "Project root is invalid";
+    throw new ConfigError("--cwd", message);
+  }
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
