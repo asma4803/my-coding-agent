@@ -107,5 +107,27 @@ describe("InHouseAdapter", () => {
       outputTokens: 7,
       totalTokens: 18,
     });
+
+    const firstCall = fetchImpl.mock.calls.at(0) as [unknown, RequestInit] | undefined;
+    const body = JSON.parse(String(firstCall?.[1]?.body)) as { tools?: Array<{ function?: { name?: string } }> };
+    expect(body.tools?.[0]?.function?.name).toBe("read_file");
+  });
+
+  it("strips hosted thought-channel markup from assistant text", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { content: "<|channel>thought\n<channel|>coding-agent" },
+        },
+      ],
+    }), { status: 200 }));
+
+    const adapter = new InHouseAdapter(config, fetchImpl as unknown as typeof fetch);
+    const response = await adapter.complete({
+      messages: [{ role: "user", content: "What is the package name?" }],
+    });
+
+    expect(response.text).toBe("coding-agent");
   });
 });
